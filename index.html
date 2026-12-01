@@ -952,6 +952,10 @@ function saveLocal(){
 // student as different readers) no longer overwrite each other. Deleted
 // students are remembered in CFG.tomb so a stale tab can't bring them back.
 var SCORE_KEYS=['racad','rmission','rextra','rsocial','rrecs','rreach','roverall'];
+// Same weighting as Finalsite: Academic Ability and Mission Fit count 1.5x, the rest 1x.
+var SCORE_W={racad:1.5,rmission:1.5,rextra:1,rsocial:1,rrecs:1,rreach:1,roverall:1};
+// Weighted combined score (0-100) from whichever rubric fields are filled in; blanks are skipped.
+function weightedPct(o){if(!o)return null;var sum=0,wt=0;SCORE_KEYS.forEach(function(k){if(o[k]==null||o[k]==='')return;var v=parseFloat(o[k]);if(isNaN(v))return;sum+=v*SCORE_W[k];wt+=SCORE_W[k];});return wt?sum/wt/5*100:null;}
 var SNAP={},CFGSNAP='';
 function ser(x){var c=Object.assign({},x);delete c.photo;delete c._mod;return JSON.stringify(c);}
 function serCfg(c){var x=Object.assign({},c);delete x.tomb;delete x._mod;return JSON.stringify(x);}
@@ -965,7 +969,7 @@ function stampChanges(){
 }
 // Every score source for a student, keyed by display name:
 //   reader reviews scored in Committee Review (x.reviews),
-//   the family interview feedback form (x.interview.fb.scores), and
+//   (the old interview feedback form was retired 12/1/26 and no longer counts), and
 //   reviews scored inside Finalsite (x.fsrev, set by the Finalsite import).
 // The rubric fields (racad..roverall) are always the average of these, so a
 // score entered anywhere shows up everywhere.
@@ -976,7 +980,7 @@ function scoreSources(x){
   var rv=x.reviews||{};
   Object.keys(rv).forEach(function(n){if(rv[n]&&!rv[n].removed)out[n]=rv[n];});
   var i=x.interview,f=i&&i.fb;
-  if(f&&i.status!=='Canceled'){var ir=scoreObj(f.scores);if(ir){ir.at=f.at||0;ir.kind='interview';out[intSrcName(x)]=ir;}}
+  // Interview form scores are no longer used: interviewers score in Finalsite (x.fsrev).
   var fr=scoreObj(x.fsrev);if(fr){fr.kind='finalsite';out['Finalsite'+(x.readers&&x.readers.toLowerCase()!=='deleted user'?' ('+x.readers+')':'')]=fr;}
   return out;
 }
@@ -1485,7 +1489,7 @@ function renderPresent(){
   var s=byId(PM.ids[PM.i]);var box=document.getElementById('present');
   if(!s){box.innerHTML='<div class="pm-bar"><div class="pm-t">Committee Meeting</div><div class="pm-sp"></div><button id="pm-x">Exit</button></div>';document.getElementById('pm-x').addEventListener('click',closePresent);return;}
   var p=pal(s),gpa=s.actualgpa||s.gpa,score=SCORE_KEYS.map(function(k){return parseFloat(s[k]);}).filter(function(v){return!isNaN(v);});
-  var combined=score.length?score.reduce(function(a,b){return a+b;},0)/score.length/5*100:null;
+  var combined=weightedPct(s);
   var eng=[['visitedCampus','Visited campus'],['vpd','Visit Pacifica Day'],['openHouse','Open House'],['hosTour','HOS Tour'],['privateTour','Private Tour'],['shadowDay','Shadow Day']];
   var engN=evCount(s);
   var ckn=ckIn(s);
@@ -1606,7 +1610,7 @@ function pendingReader(s){var i=s&&s.interview;return(!readerList(s).length&&i&&
 function readerChips(s){var r=readerList(s);if(r.length)return r.map(function(n){return'<span class="rd-chip" title="Assigned reader in Finalsite">'+esc(n)+'</span>';}).join(' ');var p=pendingReader(s);return p?'<span class="rd-chip pend" title="Interviewer. Becomes the reader once they accept the interview invite">'+esc(p)+' &middot; invited</span>':'<span class="rv-none">--</span>';}
 function combColor(v){return v>=85?'#2A6B4A':v>=70?'#1A5CA8':v>=55?'#8A5C00':'#A8302A';}
 function grpPill(s,short){var g=grpOf(s.group);if(!g)return'';return'<span class="gp" style="background:'+g.bg+';color:'+g.c+'" title="'+esc(g.d)+'">'+(short?g.s:g.l)+'</span>';}
-function combinedOf(s){var v=SCORE_KEYS.map(function(k){return parseFloat(s[k]);}).filter(function(x){return!isNaN(x);});return v.length?v.reduce(function(a,b){return a+b;},0)/v.length/5*100:null;}
+function combinedOf(s){return weightedPct(s);}
 // A starting point only: well-scored files get a suggested group based on pay type.
 // Nothing is set until someone accepts it.
 function suggestGroup(s){
@@ -2305,7 +2309,7 @@ var RV={grade:'all',pay:'all',dec:'all',docs:'all',grp:'all',mode:'list',q:''};
 var READER=(function(){try{return localStorage.getItem('pca_reader')||'';}catch(e){return'';}})();
 function myReview(s){return READER&&s.reviews&&s.reviews[READER]&&!s.reviews[READER].removed?s.reviews[READER]:null;}
 function scoredBy(s){return Object.keys(scoreSources(s));}
-function reviewPct(r){var v=SCORE_KEYS.map(function(k){return parseFloat(r[k]);}).filter(function(n){return!isNaN(n);});return v.length?v.reduce(function(a,b){return a+b;},0)/v.length/5*100:null;}
+function reviewPct(r){return weightedPct(r);}
 var SCORE_LABELS={racad:'Academic',rmission:'Mission fit',rextra:'Extracurricular',rsocial:'Social fit',rrecs:'Recommendations',rreach:'School reach',roverall:'Overall'};
 function openScore(id){
   var st=students.filter(function(x){return String(x.id)===String(id);})[0];if(!st)return;
@@ -2348,7 +2352,7 @@ function renderReview(){
   var scoreKeys=['racad','rmission','rextra','rsocial','rrecs','rreach','roverall'];
   var all=students.filter(isApp).map(function(s){
     var vals=scoreKeys.map(function(k){return s[k]!=null&&s[k]!==''?parseFloat(s[k]):null;}).filter(function(v){return v!==null;});
-    var combined=vals.length?(vals.reduce(function(a,b){return a+b;},0)/vals.length/5*100):null;
+    var combined=weightedPct(s);
     return{s:s,combined:combined,scored:vals.length>0};
   });
   function pay(s){return s.aid==='yes'?'FA':(s.aid==='no'?'FP':'');}
